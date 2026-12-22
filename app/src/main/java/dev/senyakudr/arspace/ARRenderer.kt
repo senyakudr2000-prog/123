@@ -37,7 +37,7 @@ class ARRenderer : GLSurfaceView.Renderer {
         program = link(CAMERA_VERTEX, CAMERA_FRAGMENT)
         panelProgram = link(PANEL_VERTEX, PANEL_FRAGMENT)
         quad = buffer(floatArrayOf(-1f,-1f,0f,0f, 1f,-1f,1f,0f, -1f,1f,0f,1f, 1f,1f,1f,1f))
-        panel = buffer(floatArrayOf(-0.55f,0f,-0.32f, 0.55f,0f,-0.32f, -0.55f,0f,0.32f, 0.55f,0f,0.32f))
+        panel = buffer(floatArrayOf(-0.72f,0f,-0.42f, 0.72f,0f,-0.42f, -0.72f,0f,0.42f, 0.72f,0f,0.42f))
     }
 
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) {
@@ -71,7 +71,9 @@ class ARRenderer : GLSurfaceView.Renderer {
             val hits = f.hitTest(x, y)
             val hit = hits.firstOrNull { result ->
                 val trackable = result.trackable
-                trackable is com.google.ar.core.Plane && trackable.isPoseInPolygon(result.hitPose)
+                trackable is com.google.ar.core.Plane &&
+                    trackable.type == com.google.ar.core.Plane.Type.VERTICAL &&
+                    trackable.isPoseInPolygon(result.hitPose)
             }
             if (hit != null) {
                 anchor?.detach()
