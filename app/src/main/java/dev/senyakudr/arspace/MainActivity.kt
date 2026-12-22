@@ -126,14 +126,15 @@ class MainActivity : Activity() {
                 ArCoreApk.InstallStatus.INSTALLED -> Unit
             }
             if (session == null) {
-                session = Session(this)
-                val config = Config(session)
+                val createdSession = Session(this)
+                session = createdSession
+                val config = Config(createdSession)
                 config.updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
                 config.planeFindingMode = Config.PlaneFindingMode.HORIZONTAL_AND_VERTICAL
                 session!!.configure(config)
             }
             arView.setSession(session!!)
-            if (resumed) session?.resume()
+            if (resumed) { arView.onResume(); session?.resume() }
             status.text = "AR готов · Медленно перемещайте телефон, чтобы обнаружить поверхность"
         } catch (e: Exception) {
             status.text = "Не удалось запустить AR: ${e.message ?: e.javaClass.simpleName}"
