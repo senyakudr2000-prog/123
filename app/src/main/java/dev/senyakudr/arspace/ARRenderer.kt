@@ -36,8 +36,8 @@ class ARRenderer : GLSurfaceView.Renderer {
         session?.setCameraTextureName(textureId)
         program = link(CAMERA_VERTEX, CAMERA_FRAGMENT)
         panelProgram = link(PANEL_VERTEX, PANEL_FRAGMENT)
-        quad = buffer(floatArrayOf(-1f,-1f, 0f,1f, -1f,1f, 1f,1f, 1f,1f, 1f,-1f, 0f,0f, 1f,0f))
-        panel = buffer(floatArrayOf(-0.55f,-0.32f,0f, 0.55f,-0.32f,0f, -0.55f,0.32f,0f, 0.55f,0.32f,0f))
+        quad = buffer(floatArrayOf(-1f,-1f,0f,0f, 1f,-1f,1f,0f, -1f,1f,0f,1f, 1f,1f,1f,1f))
+        panel = buffer(floatArrayOf(-0.55f,0f,-0.32f, 0.55f,0f,-0.32f, -0.55f,0f,0.32f, 0.55f,0f,0.32f))
     }
 
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) {
