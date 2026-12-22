@@ -6,11 +6,16 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.google.ar.core.ArCoreApk
@@ -18,18 +23,23 @@ import com.google.ar.core.Config
 import com.google.ar.core.Session
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import kotlin.math.max
 
 class MainActivity : Activity() {
     private var session: Session? = null
     private lateinit var arView: ARSurfaceView
-    private lateinit var appPanel: LinearLayout
+    private lateinit var root: FrameLayout
+    private lateinit var appWindow: LinearLayout
     private lateinit var status: TextView
     private var resumed = false
+    private var appWindowOpen = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(8, 12, 22)
-        window.navigationBarColor = Color.rgb(8, 12, 22)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
         buildUi()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             initializeAr()
@@ -38,61 +48,138 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun panelBackground(): GradientDrawable = GradientDrawable().apply {
+        setColor(Color.argb(226, 18, 24, 39))
+        cornerRadius = dp(22).toFloat()
+        setStroke(dp(1), Color.argb(100, 160, 190, 255))
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun label(value: String, size: Float, color: Int = Color.WHITE, bold: Boolean = false): TextView =
+        TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            if (bold) typeface = Typeface.DEFAULT_BOLD
+        }
+
     private fun buildUi() {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(8, 12, 22))
-        }
+        root = FrameLayout(this)
         arView = ARSurfaceView(this)
-        root.addView(arView, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(arView, FrameLayout.LayoutParams(-1, -1))
 
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(16, 12, 16, 14)
-            setBackgroundColor(Color.rgb(15, 21, 36))
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+            background = panelBackground()
         }
-        status = TextView(this).apply {
-            text = "AR Space · Наведите камеру на поверхность и коснитесь экрана"
-            setTextColor(Color.WHITE)
-            textSize = 13f
-        }
-        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val place = Button(this).apply {
-            text = "Разместить панель"
-            setOnClickListener {
-                arView.requestPlacement()
-                status.text = "Коснитесь обнаруженной поверхности в камере"
-            }
-        }
-        val apps = Button(this).apply {
-            text = "Приложения"
-            setOnClickListener { appPanel.visibility = if (appPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
-        }
-        controls.addView(place, LinearLayout.LayoutParams(0, -2, 1f))
-        controls.addView(apps, LinearLayout.LayoutParams(0, -2, 1f))
-        bar.addView(status)
-        bar.addView(controls)
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        brand.addView(label("AR SPACE", 15f, Color.WHITE, true))
+        status = label("Запуск дополненной реальности…", 11f, Color.rgb(174, 190, 220))
+        brand.addView(status)
+        top.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        val menuButton = pillButton("Меню") { toggleApps() }
+        top.addView(menuButton)
+        val topParams = FrameLayout.LayoutParams(-1, -2, Gravity.TOP)
+        topParams.setMargins(dp(14), dp(28), dp(14), 0)
+        root.addView(top, topParams)
 
-        appPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(14, 8, 14, 12)
-            setBackgroundColor(Color.rgb(22, 30, 48))
-            visibility = View.GONE
+        val dock = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = panelBackground()
         }
-        val title = TextView(this).apply {
-            text = "Установленные приложения"
-            setTextColor(Color.WHITE); textSize = 16f; typeface = Typeface.DEFAULT_BOLD
-        }
-        appPanel.addView(title)
-        val scroll = android.widget.ScrollView(this)
-        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        scroll.addView(list)
-        appPanel.addView(scroll, LinearLayout.LayoutParams(-1, 260))
-        loadApps(list)
+        dock.addView(pillButton("⌂  Главная") { showHomeWindow() })
+        dock.addView(pillButton("▦  Приложения") { toggleApps() })
+        dock.addView(pillButton("＋  Разместить") {
+            arView.requestPlacement()
+            status.text = "Наведите на плоскость и коснитесь её"
+        })
+        val dockParams = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+        dockParams.setMargins(dp(10), 0, dp(10), dp(22))
+        root.addView(dock, dockParams)
 
-        root.addView(appPanel, LinearLayout.LayoutParams(-1, -2))
-        root.addView(bar)
+        appWindow = createWindow("Приложения", "Выберите приложение для запуска")
+        val appScroll = ScrollView(this)
+        val appList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        appScroll.addView(appList)
+        appWindow.addView(appScroll, LinearLayout.LayoutParams(-1, dp(300)))
+        loadApps(appList)
+        appWindow.visibility = View.GONE
+        addFloatingWindow(appWindow, Gravity.CENTER, 0, -dp(12))
+
+        showHomeWindow()
         setContentView(root)
+    }
+
+    private fun pillButton(textValue: String, action: () -> Unit): Button =
+        Button(this).apply {
+            text = textValue
+            textSize = 12f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.argb(190, 55, 75, 112))
+                cornerRadius = dp(30).toFloat()
+            }
+            setPadding(dp(10), 0, dp(10), 0)
+            setOnClickListener { action() }
+        }
+
+    private fun createWindow(title: String, subtitle: String): LinearLayout {
+        val window = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(16))
+            background = panelBackground()
+            elevation = dp(18).toFloat()
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titles.addView(label(title, 18f, Color.WHITE, true))
+        titles.addView(label(subtitle, 11f, Color.rgb(170, 185, 215)))
+        header.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(pillButton("—") { window.visibility = View.GONE })
+        header.addView(pillButton("×") { root.removeView(window) })
+        header.setOnTouchListener(DragListener(window))
+        window.addView(header)
+        val divider = View(this).apply { setBackgroundColor(Color.argb(70, 180, 200, 255)) }
+        val dividerParams = LinearLayout.LayoutParams(-1, dp(1))
+        dividerParams.setMargins(0, dp(12), 0, dp(12))
+        window.addView(divider, dividerParams)
+        return window
+    }
+
+    private fun addFloatingWindow(window: View, gravity: Int, x: Int, y: Int) {
+        val params = FrameLayout.LayoutParams(dp(330), -2, gravity)
+        params.setMargins(dp(18) + x, dp(90) + y, dp(18) - x, dp(100) - y)
+        root.addView(window, params)
+    }
+
+    private fun showHomeWindow() {
+        if (root.findViewWithTag<View>("home_window") != null) return
+        val home = createWindow("Добро пожаловать", "Ваше пространство начинается здесь")
+        home.tag = "home_window"
+        home.addView(label("Смешанная реальность", 15f, Color.rgb(210, 224, 255), true))
+        home.addView(label("Найдите плоскость камерой, разместите виртуальную панель и открывайте приложения из меню.", 13f, Color.LTGRAY))
+        val action = pillButton("Разместить панель в комнате") {
+            arView.requestPlacement()
+            status.text = "Коснитесь обнаруженной поверхности"
+        }
+        val p = LinearLayout.LayoutParams(-1, dp(48))
+        p.topMargin = dp(16)
+        home.addView(action, p)
+        addFloatingWindow(home, Gravity.CENTER, 0, -dp(10))
+    }
+
+    private fun toggleApps() {
+        appWindowOpen = !appWindowOpen
+        appWindow.visibility = if (appWindowOpen) View.VISIBLE else View.GONE
     }
 
     private fun loadApps(list: LinearLayout) {
@@ -100,22 +187,54 @@ class MainActivity : Activity() {
         val resolved = packageManager.queryIntentActivities(launcher, PackageManager.MATCH_ALL)
             .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
         for (info in resolved) {
-            val label = info.loadLabel(packageManager).toString()
-            val row = Button(this).apply {
-                text = label
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            val labelText = info.loadLabel(packageManager).toString()
+            val row = TextView(this).apply {
+                text = "▣   $labelText"
+                textSize = 15f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                background = GradientDrawable().apply {
+                    setColor(Color.argb(100, 75, 95, 135))
+                    cornerRadius = dp(12).toFloat()
+                }
                 setOnClickListener {
                     val launch = packageManager.getLaunchIntentForPackage(info.activityInfo.packageName)
                     if (launch != null) {
-                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        startActivity(launch)
-                    } else Toast.makeText(this@MainActivity, "Для этого приложения нет обычного способа запуска", Toast.LENGTH_SHORT).show()
+                        try { startActivity(launch) }
+                        catch (_: Exception) { Toast.makeText(this@MainActivity, "Не удалось открыть приложение", Toast.LENGTH_SHORT).show() }
+                    }
                 }
             }
-            list.addView(row, LinearLayout.LayoutParams(-1, -2))
+            val params = LinearLayout.LayoutParams(-1, dp(48))
+            params.bottomMargin = dp(7)
+            list.addView(row, params)
         }
-        if (resolved.isEmpty()) {
-            list.addView(TextView(this).apply { text = "Приложения не найдены"; setTextColor(Color.LTGRAY) })
+        if (resolved.isEmpty()) list.addView(label("Приложения не найдены", 13f, Color.LTGRAY))
+    }
+
+    private inner class DragListener(private val target: View) : View.OnTouchListener {
+        private var startX = 0f
+        private var startY = 0f
+        private var initialX = 0
+        private var initialY = 0
+        override fun onTouch(v: View, event: MotionEvent): Boolean {
+            val params = target.layoutParams as? FrameLayout.LayoutParams ?: return false
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = event.rawX; startY = event.rawY
+                    initialX = params.leftMargin; initialY = params.topMargin
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    params.gravity = Gravity.TOP or Gravity.START
+                    params.leftMargin = max(0, initialX + (event.rawX - startX).toInt())
+                    params.topMargin = max(dp(70), initialY + (event.rawY - startY).toInt())
+                    target.layoutParams = params
+                    return true
+                }
+            }
+            return event.action == MotionEvent.ACTION_UP
         }
     }
 
@@ -131,13 +250,13 @@ class MainActivity : Activity() {
                 val config = Config(createdSession)
                 config.updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
                 config.planeFindingMode = Config.PlaneFindingMode.HORIZONTAL_AND_VERTICAL
-                session!!.configure(config)
+                createdSession.configure(config)
             }
             arView.setSession(session!!)
             if (resumed) { arView.onResume(); session?.resume() }
-            status.text = "AR готов · Медленно перемещайте телефон, чтобы обнаружить поверхность"
+            status.text = "AR готов · Осматривайте комнату"
         } catch (e: Exception) {
-            status.text = "Не удалось запустить AR: ${e.message ?: e.javaClass.simpleName}"
+            status.text = "AR недоступен: ${e.message ?: e.javaClass.simpleName}"
         }
     }
 
@@ -168,11 +287,5 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 41 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) initializeAr()
         else status.text = "Для AR Space необходимо разрешить доступ к камере"
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) window.decorView.systemUiVisibility =
-            View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
     }
 }
